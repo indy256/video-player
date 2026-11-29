@@ -2772,7 +2772,7 @@ private slots:
         QVERIFY(files->parentWidget()->rect().contains(files->geometry()));
         player->pause();
         QTest::qWait(150);
-        QCOMPARE(button->text(), QString("GPU"));
+        QVERIFY(button->isChecked());
         gamma->setValue(16);
         auto *const renderer = video->quickView();
         auto *const sink = player->videoSink();
@@ -2782,7 +2782,8 @@ private slots:
 
         for (const bool software : {true, false}) {
             QTest::mouseClick(button, Qt::LeftButton);
-            QCOMPARE(button->text(), QString(software ? "CPU" : "GPU"));
+            QCOMPARE(button->text(), QString("GPU"));
+            QCOMPARE(button->isChecked(), !software);
             const QString savedSettings = temp.filePath(software ? "cpu-settings.ini" : "gpu-settings.ini");
             QVERIFY(QFile::copy(QSettings().fileName(), savedSettings));
             QCOMPARE(QSettings(savedSettings, QSettings::IniFormat).value(setting, !software).toBool(), software);
@@ -2799,16 +2800,18 @@ private slots:
         player->play();
         QTRY_VERIFY(player->position() > position + interval);
         for (const bool software : {true, false}) {
-            const QString mode = software ? "CPU" : "GPU";
             const qint64 playingPosition = player->position();
             QTest::mouseClick(button, Qt::LeftButton);
-            QCOMPARE(button->text(), mode);
+            QCOMPARE(button->isChecked(), !software);
             QCOMPARE(video->quickView(), renderer);
             QCOMPARE(player->videoSink(), sink);
             QVERIFY(player->isPlaying());
             QTRY_VERIFY(player->position() > playingPosition + interval);
             PlayerWindow reopened;
-            QCOMPARE(reopened.findChild<QAbstractButton *>("videoDecodingButton")->text(), mode);
+            auto *reopenedButton = reopened.findChild<QAbstractButton *>("videoDecodingButton");
+            QVERIFY(reopenedButton);
+            QCOMPARE(reopenedButton->text(), QString("GPU"));
+            QCOMPARE(reopenedButton->isChecked(), !software);
         }
 
         const QString otherClip = temp.filePath("decoder-preference.mp4");
@@ -2819,7 +2822,7 @@ private slots:
             window.openFile(path);
             QTRY_VERIFY(player->isPlaying());
             QCOMPARE(player->source(), QUrl::fromLocalFile(path));
-            QCOMPARE(button->text(), QString(software ? "CPU" : "GPU"));
+            QCOMPARE(button->isChecked(), !software);
             QCOMPARE(player->videoSink()->property("videoPlayerSoftwareDecoding").toBool(), software);
         }
     }

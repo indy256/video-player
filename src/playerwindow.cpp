@@ -524,23 +524,19 @@ PlayerWindow::PlayerWindow(QWidget *parent) : QMainWindow(parent) {
     filesButton->setToolTip("Show/hide folder files (L)");
     filesButton->setAccessibleName("Show/hide folder files");
     connect(filesButton, &QPushButton::toggled, folderPanel, &QWidget::setVisible);
-    auto *decodingButton = new QPushButton;
+    auto *decodingButton = new QPushButton("GPU");
     decodingButton->setObjectName("videoDecodingButton");
-    const auto updateDecodingButton = [decodingButton](bool software) {
-        decodingButton->setText(software ? "CPU" : "GPU");
-        decodingButton->setAccessibleName(decodingButton->text() + " video decoding");
-        decodingButton->setToolTip(software ? "Enable hardware video decoding when supported"
-                                           : "Switch to CPU video decoding");
-    };
-    connect(decodingButton, &QPushButton::clicked, this, [this, updateDecodingButton] {
-        const bool software = !video->usesSoftwareDecoding();
+    decodingButton->setCheckable(true);
+    decodingButton->setChecked(!video->usesSoftwareDecoding());
+    decodingButton->setAccessibleName("GPU video decoding");
+    decodingButton->setToolTip("Toggle between CPU decoding and GPU decoding when supported");
+    connect(decodingButton, &QPushButton::clicked, this, [this](bool gpuEnabled) {
+        const bool software = !gpuEnabled;
         QSettings settings;
         settings.setValue(softwareDecodingSetting, software);
         settings.sync();
         video->setSoftwareDecoding(software);
-        updateDecodingButton(software);
     });
-    updateDecodingButton(video->usesSoftwareDecoding());
     auto *videoReadout = new QHBoxLayout;
     videoReadout->setSpacing(8);
     videoReadout->addWidget(timeLabel);
@@ -571,10 +567,12 @@ PlayerWindow::PlayerWindow(QWidget *parent) : QMainWindow(parent) {
         QWidget#emptyStage QLabel { background: transparent; border: none; }
         QPushButton { background: #242b3b; color: #e4eaf8; border: 1px solid #333e53; border-radius: 7px; padding: 9px 16px; }
         QPushButton#folderFilesButton, QPushButton#videoDecodingButton { padding: 0 12px; }
-        QPushButton:hover { background: #33415b; }
-        QPushButton:checked { background: #33415b; border-color: #759eff; }
+        QPushButton:hover, QPushButton:checked { background: #33415b; }
+        QPushButton#folderFilesButton:checked:enabled { border-color: #759eff; }
         QPushButton:focus { border-color: #94b4ff; }
         QPushButton:disabled { color: #596173; background: #1b202c; border-color: #252c39; }
+        QPushButton#videoDecodingButton:!checked { color: #a0a0a0; background: #242424; border-color: #383838; }
+        QPushButton#videoDecodingButton:!checked:hover { background: #303030; }
         QSlider::groove:horizontal, QSlider::sub-page:horizontal { background: #2b3243; border-radius: 2px; }
         QSlider::groove:horizontal { height: 5px; }
         QSlider::sub-page:horizontal:enabled { background: #759eff; }
