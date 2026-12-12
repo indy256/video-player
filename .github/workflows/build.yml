@@ -14,28 +14,28 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     env:
-      QT_KIT_DIR: ${{ matrix.msvc-arch && '.qt-static' || '.qt-lto' }}
+      STATIC_PLATFORM: ${{ matrix.static-platform }}
+      QT_KIT_DIR: ${{ matrix.static-platform && '.qt-static' || '.qt-lto' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
             qt-version: '6.8.3'
-            qt-host: linux
-            qt-arch: linux_gcc_64
-            artifact-path: dist/vp-linux-x64.AppImage
+            static-platform: LINUX
+            artifact-path: dist/vp-linux-x64
           - os: windows-latest
             qt-version: '6.11.2'
+            static-platform: WINDOWS
             msvc-arch: x64
             artifact-path: dist/vp-windows-x64.exe
           - os: windows-11-vs2026-arm
             qt-version: '6.11.2'
+            static-platform: WINDOWS
             msvc-arch: arm64
             artifact-path: dist/vp-windows-arm64.exe
           - os: macos-latest
             qt-version: '6.11.2'
-            qt-host: mac
-            qt-arch: clang_64
             artifact-path: dist/vp-macos-arm64.dmg
 
     steps:
@@ -46,10 +46,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ffmpeg xvfb xauth libopengl0 libglvnd0 \
-            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-            libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 \
-            libgl1-mesa-dev libegl1-mesa-dev libx11-xcb-dev libxcb-cursor-dev \
+          sudo apt-get install -y ninja-build ffmpeg xvfb xauth nasm pkg-config zlib1g-dev \
+            libgl-dev libegl-dev libx11-xcb-dev libxcb-cursor-dev \
             libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-randr0-dev \
             libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev libxcb-sync-dev \
             libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-xkb-dev libxkbcommon-x11-dev \
@@ -62,13 +60,13 @@ jobs:
         run: ./scripts/setup-msvc.ps1 -Architecture ${{ matrix.msvc-arch }}
 
       - name: Install Qt and multimedia backend
-        if: runner.os != 'Windows'
+        if: ${{ !matrix.static-platform }}
         # v4.4 uses $/action, which some hosted runners reject when parsing cleanup steps.
         uses: jurplel/install-qt-action@48d3ad6db93f3627c8ee7a0454bc6f3744f7e730 # v4.3.1
         with:
           version: ${{ matrix.qt-version }}
-          host: ${{ matrix.qt-host }}
-          arch: ${{ matrix.qt-arch }}
+          host: mac
+          arch: clang_64
           modules: qtmultimedia qtshadertools
           cache: true
 
@@ -116,7 +114,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ env.QT_KIT_DIR }}
-          key: qt-${{ matrix.msvc-arch && 'static-native' || 'lto' }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.qt-version }}-${{ steps.qt-toolchain.outputs.key }}-${{ hashFiles('scripts/build-qt-lto.py', 'scripts/qt-source-hashes.json', 'scripts/matroskaaudiopreroll.h', 'scripts/qt-mingw-lto.cmake', 'scripts/qt-mingw-avx.s', 'scripts/qt-video-decoder-handoff_p.h', format('scripts/qt-{0}-decoder-handoff.patch', matrix.qt-version)) }}
+          key: qt-${{ env.QT_KIT_DIR }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.qt-version }}-${{ steps.qt-toolchain.outputs.key }}-${{ hashFiles('scripts/build-qt-lto.py', 'scripts/qt-source-hashes.json', 'scripts/matroskaaudiopreroll.h', 'scripts/qt-mingw-lto.cmake', 'scripts/qt-mingw-avx.s', 'scripts/qt-video-decoder-handoff_p.h', format('scripts/qt-{0}-decoder-handoff.patch', matrix.qt-version)) }}
 
       - name: Install Windows FFmpeg build tools
         if: runner.os == 'Windows' && steps.qt-kit.outputs.cache-hit != 'true'
@@ -142,10 +140,11 @@ jobs:
               '--arch', os.environ['RUNNER_ARCH'].lower(),
           ]
           if os.name == 'nt':
-              subprocess.run([sys.executable, '-m', 'pip', 'install', 'meson==1.10.0'], check=True)
               msys = pathlib.Path(os.environ['MSYS2_LOCATION'])
               os.environ['MSYS2_BASH'] = str(msys / 'usr/bin/bash.exe')
               os.environ['PATH'] += os.pathsep + str(msys / 'ucrt64/bin')
+          if os.environ.get('STATIC_PLATFORM'):
+              subprocess.run([sys.executable, '-m', 'pip', 'install', 'meson==1.10.0'], check=True)
               # Cache Qt machine code for reuse by every executable link.
               command += ['--static', '--no-qt-lto']
           else:
@@ -164,7 +163,7 @@ jobs:
         run: |
           import json, os, pathlib
           root = pathlib.Path(os.environ['QT_KIT_DIR']).resolve()
-          static = os.name == 'nt'
+          static = bool(os.environ.get('STATIC_PLATFORM'))
           seed = None if static else pathlib.Path(os.environ['QT_ROOT_DIR']).resolve()
           manifest = json.loads((root / 'lto-build.json').read_text())
           assert manifest['static'] == static
@@ -176,10 +175,10 @@ jobs:
                   output.write(f'QT_PLUGIN_PATH={root.as_posix()}/plugins\n')
                   for key in ('QML_IMPORT_PATH', 'QML2_IMPORT_PATH'):
                       output.write(f'{key}={root.as_posix()}/qml\n')
-              # The install action's seed libraries must not override the new
-              # kit's RUNPATH during application builds and playback tests.
-              for key in ('LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH', 'DYLD_FRAMEWORK_PATH', 'PKG_CONFIG_PATH'):
-                  if seed is not None and key in os.environ:
+                  # Keep seed libraries out of the new kit's runtime search paths.
+                  for key in ('LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH', 'DYLD_FRAMEWORK_PATH', 'PKG_CONFIG_PATH'):
+                      if key not in os.environ:
+                          continue
                       paths = [p for p in os.environ[key].split(os.pathsep)
                                if p and not pathlib.Path(p).resolve().is_relative_to(seed)]
                       output.write(f'{key}={os.pathsep.join(paths)}\n')
@@ -191,13 +190,14 @@ jobs:
         env:
           RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
-          extra=(-DVIDEO_PLAYER_REQUIRE_QT_LTO=ON)
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            extra=(-DVIDEO_PLAYER_REQUIRE_QT_LTO=OFF -DVIDEO_PLAYER_STATIC_WINDOWS=ON -DFFMPEG_DIR="$PWD/$QT_KIT_DIR/ffmpeg")
+          if [[ -n "$STATIC_PLATFORM" ]]; then
+            extra=("-DVIDEO_PLAYER_STATIC_${STATIC_PLATFORM}=ON" "-DFFMPEG_DIR=$PWD/$QT_KIT_DIR/ffmpeg")
+          else
+            extra=(-DVIDEO_PLAYER_REQUIRE_QT_LTO=ON -DVIDEO_PLAYER_DEPLOY=ON)
           fi
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$PWD/$QT_KIT_DIR" \
-            -DBUILD_TESTING=ON -DVIDEO_PLAYER_DEPLOY=ON \
+            -DBUILD_TESTING=ON \
             -DVIDEO_PLAYER_VERSION="$RELEASE_VERSION" "${extra[@]}"
 
       - name: Build
@@ -262,41 +262,29 @@ jobs:
           mkdir -p dist
           hdiutil create -volname 'Video Player' -srcfolder package -ov -format UDZO dist/vp-macos-arm64.dmg
 
-      - name: Build Linux AppImage
+      - name: Package single Linux executable
         if: runner.os == 'Linux'
         env:
-          APPIMAGE_EXTRACT_AND_RUN: '1'
-          ARCH: x86_64
+          ARTIFACT_PATH: ${{ matrix.artifact-path }}
         run: |
-          cmake --install build --prefix "$PWD/AppDir/usr"
-          if find AppDir -name 'libc.so.*' -o -name 'ld-linux*.so.*' -o -name 'libpthread.so.*' | grep -q .; then
-            echo 'AppImage must use the host glibc and ELF loader'
+          install -D -m 755 build/VideoPlayer "$ARTIFACT_PATH"
+          readelf -h "$ARTIFACT_PATH" | grep -F 'Advanced Micro Devices X86-64'
+          dynamic=$(readelf -d "$ARTIFACT_PATH")
+          if grep -E '\((RPATH|RUNPATH)\)|\(NEEDED\).*\[lib(Qt6|avcodec|avformat|avutil|swresample|swscale|dav1d|stdc\+\+|gcc_s)' <<< "$dynamic"; then
+            echo 'Player imports a shared Qt, FFmpeg, dav1d, or compiler runtime or has a runtime search path.'
             exit 1
           fi
-          test -n "$(find AppDir -name '*ffmpegmediaplugin.so' -print -quit)"
-          test -n "$(find AppDir -name 'libavcodec.so.*' -print -quit)"
-          while IFS= read -r -d '' binary; do
-            dependencies=$(LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" ldd "$binary")
-            if [[ "$dependencies" == *'not found'* ]]; then
-              printf 'Unresolved dependencies in %s:\n%s\n' "$binary" "$dependencies"
-              exit 1
-            fi
-          done < <(find AppDir -type f \( -name '*.so' -o -name '*.so.*' -o -name VideoPlayer \) -print0)
-          cp packaging/AppRun AppDir/AppRun
-          cp packaging/video-player.desktop AppDir/
-          cp assets/app-icon.png AppDir/video-player.png
-          chmod +x AppDir/AppRun
-          curl -fL --retry 3 -o appimagetool.AppImage https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x appimagetool.AppImage
-          curl -fL --retry 5 --retry-all-errors -o appimage-runtime https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
-          echo '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  appimage-runtime' | sha256sum -c -
-          mkdir -p dist
-          ./appimagetool.AppImage --runtime-file appimage-runtime AppDir dist/vp-linux-x64.AppImage
-          chmod 755 dist/vp-linux-x64.AppImage
-          ffmpeg -v error -f lavfi -i 'testsrc2=size=160x90:rate=10' -t 1 -c:v mpeg4 -y build/runtime-check.mp4
-          xvfb-run -a env -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u LD_LIBRARY_PATH \
-            PATH=/usr/bin:/bin QT_QPA_PLATFORM=xcb \
-            dist/vp-linux-x64.AppImage --runtime-check build/runtime-check.mp4
+          test_dir=$(mktemp -d)
+          trap 'rm -rf -- "$test_dir"' EXIT
+          cp "$ARTIFACT_PATH" "$test_dir/Video Player"
+          cd "$test_dir"
+          ffmpeg -v error -f lavfi -i 'testsrc2=size=160x90:rate=10' -t 1 -c:v mpeg4 'test clip.mp4'
+          ffmpeg -v error -f lavfi -i 'testsrc2=size=160x90:rate=10' -t 1 -c:v libaom-av1 -cpu-used 8 'av1 clip.mkv'
+          for clip in 'test clip.mp4' 'av1 clip.mkv'; do
+            env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$test_dir" xvfb-run -a \
+              env QT_QPA_PLATFORM=xcb QT_FFMPEG_DECODING_HW_DEVICE_TYPES=, \
+              './Video Player' --runtime-check "$clip" "$test_dir/Video Player"
+          done
 
       - name: Upload binary package
         uses: actions/upload-artifact@v7

@@ -6,7 +6,7 @@ Choose **Register file types** in the right-click menu to add this installation 
 
 Windows registers the executable you launch. On Linux, registration creates a user desktop entry and icon pointing to the AppImage or executable. On macOS, run the installed `VideoPlayer.app`; videos opened from Finder or dropped onto its Dock icon open in the player. To set a macOS default, select a video in Finder, open **Get Info > Open with**, choose VideoPlayer, and click **Change All**.
 
-Right-click for playback, seeking, audio and subtitle selection and cycling, volume steps, gamma reset, fullscreen, and **Update to latest version**. Keyboard shortcuts appear beside their commands. Updating downloads the matching asset from the latest GitHub release, verifies its size and SHA-256 checksum, replaces the app, and restarts with the current video at its saved position. Downloads can be canceled before installation. The application folder must be writable. Windows replaces the executable you launched, including when updating from an older portable launcher. Linux requires the AppImage and macOS requires the installed `VideoPlayer.app`. Diagnostic logs remain in a `.video-player-update-*` folder beside the app; macOS also retains the previous bundle there.
+Right-click for playback, seeking, audio and subtitle selection and cycling, volume steps, gamma reset, fullscreen, and **Update to latest version**. Keyboard shortcuts appear beside their commands. Updating downloads the matching asset from the latest GitHub release, verifies its size and SHA-256 checksum, replaces the app, and restarts with the current video at its saved position. Downloads can be canceled before installation. The application folder must be writable. Windows and Linux replace the standalone executable you launched. Windows also supports updating from an older portable launcher. If you use an older Linux AppImage, download the standalone Linux release once to switch formats. macOS requires the installed `VideoPlayer.app`. Diagnostic logs remain in a `.video-player-update-*` folder beside the app; macOS also retains the previous bundle there.
 
 Video decoding, demuxing, seeking, and audio synchronization use **Qt Multimedia's FFmpeg backend**. The app explicitly selects this backend and does not launch the FFmpeg command-line program. Optional keyframe seeking reads existing container seek tables through the same FFmpeg 7 libraries. See [Qt's backend documentation](https://doc.qt.io/qt-6/qtmultimedia-index.html).
 
@@ -45,19 +45,43 @@ Tests use `ffmpeg` on PATH to generate test clips. The Windows portable test use
 
 To check subtitle cycling on a local file with at least two embedded subtitle tracks, set `VIDEO_PLAYER_SUBTITLE_CYCLING_EXAMPLE` to its path and run `build/player_tests.exe subtitleCyclingExample -platform windows` with the Qt DLL directory on PATH. This checks video-frame timing and audio continuity while cycling. Set `VIDEO_PLAYER_SUBTITLE_CYCLING_GAMMA=16` to also exercise gamma correction at 1.6.
 
+### Ubuntu 24.04 x64
+
+Install the build tools and desktop library headers used by the CI build.
+
+```sh
+sudo apt-get update
+sudo apt-get install -y build-essential ca-certificates cmake curl git meson nasm ninja-build pkg-config python3 \
+  libgl-dev libegl-dev libx11-xcb-dev libxcb-cursor-dev libxcb-icccm4-dev libxcb-image0-dev \
+  libxcb-keysyms1-dev libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev \
+  libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-xkb-dev libxkbcommon-x11-dev \
+  libfontconfig1-dev libfreetype6-dev libdbus-1-dev libpulse-dev libva-dev libdrm-dev libssl-dev \
+  libudev-dev libxext-dev libxrandr-dev zlib1g-dev
+
+python3 scripts/build-qt-lto.py --version 6.8.3 --static --no-qt-lto \
+  --work build/qt-work --install .qt-static --parallel 2
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+  -DVIDEO_PLAYER_STATIC_LINUX=ON -DCMAKE_PREFIX_PATH="$PWD/.qt-static" \
+  -DFFMPEG_DIR="$PWD/.qt-static/ffmpeg"
+cmake --build build --parallel 2
+./build/VideoPlayer /path/to/movie.mp4
+```
+
+To run the playback suite, install `ffmpeg`, configure with `-DBUILD_TESTING=ON`, rebuild, and run `ctest --test-dir build --output-on-failure`.
+
 ## GitHub builds
 
-`.github/workflows/build.yml` runs on pushes, pull requests, and manual dispatch. It builds and tests Linux x64, Windows x64/ARM64, and macOS ARM64, then uploads an AppImage, portable Windows executables, and a macOS DMG. Pushing a `v*` tag also creates or updates a GitHub release after all builds pass.
+`.github/workflows/build.yml` runs on pushes, pull requests, and manual dispatch. It builds and tests Linux x64, Windows x64/ARM64, and macOS ARM64, then uploads standalone Linux and Windows executables and a macOS DMG. Pushing a `v*` tag also creates or updates a GitHub release after all builds pass.
 
-Windows downloads are single `.exe` files with Qt, FFmpeg, their required plugins, and the compiler runtime linked in. Launch the executable directly or pass a video filename. It runs without extracting files into `%LOCALAPPDATA%\VideoPlayer\Runtime`. You can delete that cache after closing all instances of an older build that used it. Linux uses an AppImage (Ubuntu 24.04 or newer compatible system) and macOS ships a self-contained `.app` inside a DMG. Operating-system libraries and graphics drivers remain system requirements.
+The Linux and Windows executables link in Qt, FFmpeg, their required plugins, and the compiler runtime. On Ubuntu 24.04 or a compatible newer system, run `chmod +x vp-linux-x64` and launch `./vp-linux-x64`. The Linux executable uses the system's glibc, X11 or XWayland, graphics and audio libraries, and drivers. On Windows, launch the `.exe` directly. You can delete `%LOCALAPPDATA%\VideoPlayer\Runtime` after closing all instances of an older build that used it. macOS ships a self-contained `.app` inside a DMG.
 
-CI checks the Windows executable for non-system runtime imports and tests repeated and concurrent software playback of MPEG-4 and AV1 from an isolated directory with only Windows system directories on `PATH`. The test verifies that the process runs directly from the copied executable and leaves the Runtime cache untouched. `VideoPlayer --runtime-check <video>` is a headless decoding diagnostic that exits with zero after receiving a video frame and nonzero on failure. The test-only FFmpeg command-line executable generates fixtures and is not shipped with the app.
+CI inspects the Linux and Windows binaries for shared Qt, FFmpeg, and compiler runtime imports and runs software playback of MPEG-4 and AV1 from isolated directories. `VideoPlayer --runtime-check <video>` exits with zero after receiving a video frame and nonzero on failure. The test-only FFmpeg command-line executable generates fixtures.
 
-For folder or app-bundle deployment, configure with `-DVIDEO_PLAYER_DEPLOY=ON`, build, then run `cmake --install build --prefix package`. With `VIDEO_PLAYER_STATIC_WINDOWS` enabled, this installs the single executable under `bin`.
+For deployment, configure with `-DVIDEO_PLAYER_DEPLOY=ON`, build, then run `cmake --install build --prefix package`. With `VIDEO_PLAYER_STATIC_LINUX` or `VIDEO_PLAYER_STATIC_WINDOWS` enabled, this installs the single executable under `bin`.
 
 Release and MinSizeRel builds enable link-time optimization (LTO), optimize for size, and discard unused code and data. Windows MSVC also folds identical code; GNU-linked executables are stripped. Debug builds retain their normal settings. Configure with `-DVIDEO_PLAYER_OPTIMIZE_SIZE=OFF` to disable these application optimizations.
 
-The source build compiles Qt Base, Shader Tools, SVG, Declarative (QML/Quick), and Multimedia from checksum-pinned sources with Qt's LTO and size optimization options. Windows also builds static FFmpeg from checksum-pinned source. Linux and macOS use the FFmpeg libraries supplied by the matching Qt kit. The source build checks Qt's LTCG feature and compiler flags and records them in `lto-build.json`. CI caches the result by Qt version, architecture, compiler/SDK identity, and build scripts. See [Qt's configure options](https://doc.qt.io/qt-6/configure-options.html) and [building Qt Multimedia](https://doc.qt.io/qt-6/qtmultimedia-building-from-source.html).
+The source build compiles Qt Base, Shader Tools, SVG, Declarative (QML/Quick), and Multimedia from checksum-pinned sources with size optimization. Linux and Windows cache static Qt machine code and build static FFmpeg with dav1d from checksum-pinned sources. macOS builds Qt with LTO and uses FFmpeg from the matching Qt kit. The source build checks Qt's LTCG feature and compiler flags and records them in `lto-build.json`. CI caches the result by Qt version, architecture, compiler/SDK identity, and build scripts. See [Qt's configure options](https://doc.qt.io/qt-6/configure-options.html) and [building Qt Multimedia](https://doc.qt.io/qt-6/qtmultimedia-building-from-source.html).
 
 ## Resize diagnostic
 

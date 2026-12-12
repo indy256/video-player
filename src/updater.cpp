@@ -34,7 +34,7 @@ QByteArray checksum(const QString &path) {
 }
 QProcessEnvironment cleanEnvironment() {
     auto environment = QProcessEnvironment::systemEnvironment();
-    // Detached helpers and the new AppImage must not inherit the old runtime.
+    // Detached helpers and their replacement executable start with system runtime paths.
     for (const char *key : {"APPIMAGE", "APPDIR", "OWD", "LD_LIBRARY_PATH",
                             "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH",
                             "VIDEO_PLAYER_LAUNCHER"})
@@ -142,10 +142,15 @@ bool AppUpdate::installLatest(QWidget *parent, const QString &videoPath) {
     const QString launcher = qEnvironmentVariable("VIDEO_PLAYER_LAUNCHER");
     if (!launcher.isEmpty()) target = QFileInfo(launcher).canonicalFilePath();
 #elif defined(Q_OS_LINUX) && defined(Q_PROCESSOR_X86_64)
+#ifdef VIDEO_PLAYER_STATIC_LINUX
+    name = "vp-linux-x64";
+#else
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    if (appImage.isEmpty())
+        return fail("Run the standalone Linux release to update automatically.");
     name = "vp-linux-x64.AppImage";
-    target = QFileInfo(qEnvironmentVariable("APPIMAGE")).canonicalFilePath();
-    if (qEnvironmentVariableIsEmpty("APPIMAGE"))
-        return fail("Run the AppImage release to update automatically.");
+    target = QFileInfo(appImage).canonicalFilePath();
+#endif
 #elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
     name = "vp-macos-arm64.dmg";
     QDir bundle(QCoreApplication::applicationDirPath());

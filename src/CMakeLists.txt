@@ -11,13 +11,21 @@ if(WIN32)
     target_sources(VideoPlayer PRIVATE "${PROJECT_SOURCE_DIR}/assets/app-icon.rc")
     target_include_directories(VideoPlayer PRIVATE "${PROJECT_SOURCE_DIR}/assets")
 endif()
-if(VIDEO_PLAYER_STATIC_WINDOWS)
+if(VIDEO_PLAYER_STATIC_BUILD)
     # Keep Qt from searching the build kit's absolute install paths at runtime.
     qt_add_resources(VideoPlayer qt_paths PREFIX "/qt/etc" BASE "${PROJECT_SOURCE_DIR}/packaging"
         FILES "${PROJECT_SOURCE_DIR}/packaging/qt.conf")
-    qt_import_plugins(VideoPlayer INCLUDE Qt6::QWindowsIntegrationPlugin
-        INCLUDE_BY_TYPE multimedia Qt6::QFFmpegMediaPlugin
-        INCLUDE_BY_TYPE tls Qt6::QSchannelBackendPlugin
+    if(VIDEO_PLAYER_STATIC_WINDOWS)
+        set(platform_plugins Qt6::QWindowsIntegrationPlugin)
+        set(tls_plugin Qt6::QSchannelBackendPlugin)
+    else()
+        set(platform_plugins Qt6::QXcbIntegrationPlugin Qt6::QOffscreenIntegrationPlugin)
+        set(tls_plugin Qt6::QTlsBackendOpenSSLPlugin)
+        target_link_options(VideoPlayer PRIVATE -static-libstdc++ -static-libgcc)
+        set_target_properties(VideoPlayer PROPERTIES SKIP_BUILD_RPATH ON)
+    endif()
+    qt_import_plugins(VideoPlayer INCLUDE ${platform_plugins}
+        INCLUDE_BY_TYPE multimedia Qt6::QFFmpegMediaPlugin tls ${tls_plugin}
         EXCLUDE_BY_TYPE qmltooling)
 endif()
 if(APPLE)
@@ -35,7 +43,7 @@ if(BUILD_TESTING)
     qt_add_executable(player_tests "${PROJECT_SOURCE_DIR}/tests/player_tests.cpp")
     target_link_libraries(player_tests PRIVATE player_ui Qt6::Test)
     set_target_properties(player_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
-    if(VIDEO_PLAYER_STATIC_WINDOWS)
+    if(VIDEO_PLAYER_STATIC_BUILD)
         qt_import_plugins(player_tests INCLUDE Qt6::QOffscreenIntegrationPlugin
             INCLUDE_BY_TYPE multimedia Qt6::QFFmpegMediaPlugin
             EXCLUDE_BY_TYPE qmltooling)

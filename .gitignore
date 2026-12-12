@@ -1,7 +1,6 @@
 /build/
 /dist/
 /package/
-/AppDir/
 /.qt-lto/
 /.qt-static/
 /assets/app-icon.icns

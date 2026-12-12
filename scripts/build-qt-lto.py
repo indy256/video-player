@@ -2,8 +2,8 @@
 
 Requires Python 3.12+, CMake, Ninja, and a native C/C++ toolchain on PATH.
 The Qt video decoder patches also require Git.
-Shared builds use the seed kit's FFmpeg binaries. Static Windows builds compile
-FFmpeg and dav1d from source and install FFmpeg alongside the new Qt kit.
+Shared builds use the seed kit's FFmpeg binaries. Static Windows and Linux builds
+compile FFmpeg and dav1d from source and install them alongside the new Qt kit.
 """
 import argparse
 import hashlib
@@ -135,42 +135,55 @@ def ffmpeg_sdk(args):
     return sdk
 
 
-def build_dav1d(args):
+def build_dav1d(args, sdk):
     name = f"dav1d-{DAV1D_VERSION}"
     archive = f"{name}.tar.xz"
     src = source(args.work, archive, f"https://download.videolan.org/pub/videolan/dav1d/{DAV1D_VERSION}/{archive}",
                  DAV1D_SHA256, name)
     build = args.work / "dav1d-build"
-    sdk = args.work / "dav1d-sdk"
     meson = (sys.executable, "-m", "mesonbuild.mesonmain")
     options = ["--prefix", sdk, "--libdir", "lib", "--default-library", "static", "--buildtype", "release",
-               "-Db_vscrt=mt", "-Denable_tools=false", "-Denable_tests=false"]
-    if args.arch == "arm64":
-        options.append("-Denable_asm=false")
+               "-Denable_tools=false", "-Denable_tests=false"]
+    if args.toolchain == "msvc":
+        options.append("-Db_vscrt=mt")
+        if args.arch == "arm64":
+            options.append("-Denable_asm=false")
     if (build / "meson-private/coredata.dat").is_file():
         options.append("--reconfigure")
     run(*meson, "setup", build, src, *options)
     run("ninja", "-C", build, "-j", args.parallel, "install")
-    (sdk / "lib/libdav1d.a").replace(sdk / "lib/dav1d.lib")
-    return sdk
+    if args.toolchain == "msvc":
+        (sdk / "lib/libdav1d.a").replace(sdk / "lib/dav1d.lib")
 
 
 def static_ffmpeg_sdk(args):
     src = ffmpeg_source(args)
-    dav1d = build_dav1d(args)
     sdk = args.install / "ffmpeg"
+    # Qt's FindFFmpeg resolves -ldav1d alongside the FFmpeg archives on Linux.
+    dav1d = sdk if sys.platform == "linux" else args.work / "dav1d-sdk"
+    build_dav1d(args, dav1d)
     build = args.work / "ffmpeg-static-build"
     build.mkdir(parents=True, exist_ok=True)
+    options = ["--disable-shared", "--enable-static", "--disable-programs", "--disable-doc", "--disable-debug",
+               "--disable-avdevice", "--disable-avfilter", "--disable-postproc", "--disable-autodetect",
+               "--enable-zlib", "--enable-libdav1d"]
+    if sys.platform == "linux":
+        options += ["--enable-pic", "--enable-vaapi", "--enable-libdrm", "--enable-openssl"]
+        pkg_config_path = str(dav1d / "lib/pkgconfig")
+        if os.environ.get("PKG_CONFIG_PATH"):
+            pkg_config_path += os.pathsep + os.environ["PKG_CONFIG_PATH"]
+        run("env", f"PKG_CONFIG_PATH={pkg_config_path}", "sh", src / "configure",
+            f"--prefix={sdk}", *options, cwd=build)
+        run("make", "-j", args.parallel, f"REVISION={FFMPEG[args.version][0]}", "install", cwd=build)
+        return sdk
+
     # Use the same prefixed zlib symbols as QtCore, which links this library in.
     shutil.copy2(args.install / "lib/Qt6BundledZLIB.lib", build / "zlib.lib")
     qt_headers = args.install / "include"
     zlib_cflags = " ".join(f"-I{path.as_posix()}" for path in (qt_headers / "QtZlib", qt_headers / "QtCore", qt_headers))
-    options = ["--disable-shared", "--enable-static", "--disable-programs", "--disable-doc", "--disable-debug",
-               "--disable-avdevice", "--disable-avfilter", "--disable-postproc", "--disable-autodetect",
-               "--enable-d3d11va", "--enable-d3d12va", "--enable-dxva2", "--enable-schannel",
-               "--enable-mediafoundation", "--enable-zlib", "--enable-libdav1d", "--pkg-config=pkgconf",
-               "--disable-decoder=truemotion1",
-               f"--extra-cflags={zlib_cflags} -DQT_STATIC", f"--extra-ldflags=-libpath:{build.as_posix()}"]
+    options += ["--enable-d3d11va", "--enable-d3d12va", "--enable-dxva2", "--enable-schannel",
+                "--enable-mediafoundation", "--pkg-config=pkgconf", "--disable-decoder=truemotion1",
+                f"--extra-cflags={zlib_cflags} -DQT_STATIC", f"--extra-ldflags=-libpath:{build.as_posix()}"]
     arch = "aarch64" if args.arch == "arm64" else "x86_64"
     options += ["--toolchain=msvc", f"--arch={arch}"]
     required_tools = "make pkgconf nasm"
@@ -392,7 +405,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", choices=FFMPEG, default="6.11.2")
     parser.add_argument("--seed", type=Path, help="Qt kit supplying FFmpeg for a shared build")
-    parser.add_argument("--static", action="store_true", help="Build Qt and FFmpeg statically on Windows")
+    parser.add_argument("--static", action="store_true", help="Build Qt and FFmpeg statically on Windows or Linux")
     parser.add_argument("--no-qt-lto", action="store_true",
                         help="Compile static Qt to native machine code before linking the player")
     parser.add_argument("--work", type=Path, required=True)
@@ -404,8 +417,11 @@ def main():
     args.work, args.install = args.work.resolve(), args.install.resolve()
     if args.seed is not None:
         args.seed = args.seed.resolve()
-    if args.static and (sys.platform != "win32" or args.toolchain != "msvc"):
-        parser.error("Static builds require Windows and MSVC")
+    static_linux = args.static and sys.platform == "linux"
+    static_windows = args.static and sys.platform == "win32"
+    static_toolchains = {"win32": "msvc", "linux": "native"}
+    if args.static and args.toolchain != static_toolchains.get(sys.platform):
+        parser.error("Static builds require Windows with MSVC or a native Linux toolchain")
     if not args.static and args.seed is None:
         parser.error("Shared builds require --seed")
     if args.no_qt_lto and not args.static:
@@ -417,7 +433,7 @@ def main():
     for directory in directories:
         exists = directory.exists()
         directory.mkdir(parents=True, exist_ok=True)
-        if args.static and not exists and shutil.which("compact.exe"):
+        if static_windows and not exists and shutil.which("compact.exe"):
             # NTFS compression keeps Qt's objects and precompiled headers
             # within the disk budget of a cold Windows source build.
             subprocess.run(["compact.exe", "/C", "/Q", str(directory)], check=False,
@@ -433,7 +449,7 @@ def main():
               "-DFEATURE_optimize_size=ON",
               "-DQT_BUILD_TESTS=OFF", "-DQT_BUILD_EXAMPLES=OFF", "-DQT_BUILD_BENCHMARKS=OFF",
               f"-DCMAKE_INSTALL_PREFIX={args.install.as_posix()}", f"-DCMAKE_PREFIX_PATH={args.install.as_posix()}"]
-    if args.static:
+    if static_windows:
         common += ["-DFEATURE_static_runtime=ON", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"]
     if sys.platform == "darwin":
         # Match Qt's supported deployment baseline instead of inheriting the
@@ -466,8 +482,10 @@ def main():
         options = common.copy()
         if module == "qtbase":
             options += ["-DFEATURE_sql=OFF", "-DFEATURE_printsupport=OFF"]
-            if args.static:
+            if static_windows:
                 options += ["-DFEATURE_schannel=ON", "-DFEATURE_openssl=OFF", "-DFEATURE_system_zlib=OFF"]
+            elif static_linux:
+                options += ["-DFEATURE_xcb=ON", "-DFEATURE_openssl=ON"]
             if sys.platform.startswith("linux"):
                 # Desktop X11 playback does not need Qt Quick's embedded EGLFS
                 # screen-capture integration (an implicit dependency in Qt 6.8).
@@ -500,8 +518,10 @@ def main():
             if without_lint not in internals:
                 qml_internals.write_text(internals.replace(module_call, without_lint, 1))
         if module == "qtmultimedia":
-            if args.static:
+            if static_windows:
                 options += ["-DFEATURE_native_windows_backend=OFF"]
+            elif static_linux:
+                options += ["-DFEATURE_gstreamer=OFF", "-DFEATURE_pulseaudio=ON", "-DFEATURE_vaapi=ON"]
             demuxer = src / "src/plugins/multimedia/ffmpeg/playbackengine/qffmpegdemuxer.cpp"
             shutil.copyfile(SCRIPTS / "matroskaaudiopreroll.h", demuxer.with_name("matroskaaudiopreroll.h"))
             demuxer.write_text(fix_audio_seek(demuxer.read_text()))
