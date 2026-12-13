@@ -268,10 +268,11 @@ jobs:
           ARTIFACT_PATH: ${{ matrix.artifact-path }}
         run: |
           install -D -m 755 build/VideoPlayer "$ARTIFACT_PATH"
-          readelf -h "$ARTIFACT_PATH" | grep -F 'Advanced Micro Devices X86-64'
-          dynamic=$(readelf -d "$ARTIFACT_PATH")
-          if grep -E '\((RPATH|RUNPATH)\)|\(NEEDED\).*\[lib(Qt6|avcodec|avformat|avutil|swresample|swscale|dav1d|stdc\+\+|gcc_s)' <<< "$dynamic"; then
-            echo 'Player imports a shared Qt, FFmpeg, dav1d, or compiler runtime or has a runtime search path.'
+          elf=$(readelf -h -d "$ARTIFACT_PATH")
+          grep -F 'Advanced Micro Devices X86-64' <<< "$elf"
+          if grep -E -e '\((RPATH|RUNPATH)\)' \
+              -e '\(NEEDED\).*\[lib(Qt6|av(codec|format|util)|sw(resample|scale)|dav1d|icu|stdc\+\+|gcc_s)' <<< "$elf"; then
+            echo 'Unexpected runtime entries in the Linux executable.'
             exit 1
           fi
           test_dir=$(mktemp -d)
@@ -281,9 +282,9 @@ jobs:
           ffmpeg -v error -f lavfi -i 'testsrc2=size=160x90:rate=10' -t 1 -c:v mpeg4 'test clip.mp4'
           ffmpeg -v error -f lavfi -i 'testsrc2=size=160x90:rate=10' -t 1 -c:v libaom-av1 -cpu-used 8 'av1 clip.mkv'
           for clip in 'test clip.mp4' 'av1 clip.mkv'; do
-            env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$test_dir" xvfb-run -a \
-              env QT_QPA_PLATFORM=xcb QT_FFMPEG_DECODING_HW_DEVICE_TYPES=, \
-              './Video Player' --runtime-check "$clip" "$test_dir/Video Player"
+            env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$test_dir" \
+              QT_QPA_PLATFORM=xcb QT_FFMPEG_DECODING_HW_DEVICE_TYPES=, \
+              xvfb-run -a './Video Player' --runtime-check "$clip" "$test_dir/Video Player"
           done
 
       - name: Upload binary package

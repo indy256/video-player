@@ -484,12 +484,13 @@ def main():
             options += ["-DFEATURE_sql=OFF", "-DFEATURE_printsupport=OFF"]
             if static_windows:
                 options += ["-DFEATURE_schannel=ON", "-DFEATURE_openssl=OFF", "-DFEATURE_system_zlib=OFF"]
-            elif static_linux:
-                options += ["-DFEATURE_xcb=ON", "-DFEATURE_openssl=ON"]
-            if sys.platform.startswith("linux"):
+            elif sys.platform == "linux":
                 # Desktop X11 playback does not need Qt Quick's embedded EGLFS
                 # screen-capture integration (an implicit dependency in Qt 6.8).
-                options += ["-DFEATURE_eglfs=OFF"]
+                options.append("-DFEATURE_eglfs=OFF")
+                if static_linux:
+                    # ICU library names change across Ubuntu releases.
+                    options += ["-DFEATURE_xcb=ON", "-DFEATURE_openssl=ON", "-DFEATURE_icu=OFF"]
             if args.toolchain == "mingw":
                 patch_mingw(src)
                 options += [f"-DCMAKE_PROJECT_QtBase_INCLUDE={(SCRIPTS / 'qt-mingw-lto.cmake').as_posix()}"]
