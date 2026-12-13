@@ -24,7 +24,7 @@ jobs:
           - os: ubuntu-24.04
             qt-version: '6.8.3'
             static-platform: LINUX
-            artifact-path: dist/vp-linux-x64.AppImage
+            artifact-path: dist/vp-linux-x86_64.AppImage
             elf-machine: Advanced Micro Devices X86-64
           - os: ubuntu-24.04-arm
             qt-version: '6.8.3'

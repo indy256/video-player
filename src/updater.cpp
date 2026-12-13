@@ -137,7 +137,7 @@ bool AppUpdate::installLatest(QWidget *parent, const QString &videoPath) {
 #elif defined(Q_OS_WIN) && defined(Q_PROCESSOR_ARM_64)
         "vp-windows-arm64.exe";
 #elif defined(Q_OS_LINUX) && defined(Q_PROCESSOR_X86_64)
-        "vp-linux-x64.AppImage";
+        "vp-linux-x86_64.AppImage";
 #elif defined(Q_OS_LINUX) && defined(Q_PROCESSOR_ARM_64)
         "vp-linux-aarch64.AppImage";
 #elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
