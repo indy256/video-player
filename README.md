@@ -45,7 +45,7 @@ Tests use `ffmpeg` on PATH to generate test clips. The Windows portable test use
 
 To check subtitle cycling on a local file with at least two embedded subtitle tracks, set `VIDEO_PLAYER_SUBTITLE_CYCLING_EXAMPLE` to its path and run `build/player_tests.exe subtitleCyclingExample -platform windows` with the Qt DLL directory on PATH. This checks video-frame timing and audio continuity while cycling. Set `VIDEO_PLAYER_SUBTITLE_CYCLING_GAMMA=16` to also exercise gamma correction at 1.6.
 
-### Ubuntu 24.04 x64
+### Ubuntu 24.04 x64 and ARM64
 
 Install the build tools and desktop library headers used by the CI build.
 
@@ -71,9 +71,9 @@ To run the playback suite, install `ffmpeg`, configure with `-DBUILD_TESTING=ON`
 
 ## GitHub builds
 
-`.github/workflows/build.yml` runs on pushes, pull requests, and manual dispatch. It builds and tests Linux x64, Windows x64/ARM64, and macOS ARM64, then uploads standalone Linux and Windows executables and a macOS DMG. Pushing a `v*` tag also creates or updates a GitHub release after all builds pass.
+`.github/workflows/build.yml` runs on pushes, pull requests, and manual dispatch. It builds and tests Linux x64/ARM64, Windows x64/ARM64, and macOS ARM64, then uploads standalone Linux and Windows executables and a macOS DMG. Pushing a `v*` tag also creates or updates a GitHub release after all builds pass.
 
-The Linux and Windows executables link in Qt, FFmpeg, their required plugins, and the compiler runtime. The Linux release keeps the `vp-linux-x64.AppImage` filename for the standalone executable. On Ubuntu 24.04 or a compatible newer system, run `chmod +x vp-linux-x64.AppImage` and launch `./vp-linux-x64.AppImage`. It uses the system's glibc, X11 or XWayland, graphics and audio libraries, and drivers. On Windows, launch the `.exe` directly. You can delete `%LOCALAPPDATA%\VideoPlayer\Runtime` after closing all instances of an older build that used it. macOS ships a self-contained `.app` inside a DMG.
+The Linux and Windows executables link in Qt, FFmpeg, their required plugins, and the compiler runtime. On Ubuntu 24.04 or a compatible newer system, download `vp-linux-x64.AppImage` for x64 or `vp-linux-aarch64.AppImage` for ARM64. Make the file executable with `chmod +x` and launch it directly. It uses the system's glibc, X11 or XWayland, graphics and audio libraries, and drivers. On Windows, launch the `.exe` directly. You can delete `%LOCALAPPDATA%\VideoPlayer\Runtime` after closing all instances of an older build that used it. macOS ships a self-contained `.app` inside a DMG.
 
 CI inspects the Linux and Windows binaries for shared Qt, FFmpeg, and compiler runtime imports and runs software playback of MPEG-4 and AV1 from isolated directories. `VideoPlayer --runtime-check <video>` exits with zero after receiving a video frame and nonzero on failure. The test-only FFmpeg command-line executable generates fixtures.
 

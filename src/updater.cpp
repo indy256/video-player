@@ -131,34 +131,40 @@ bool AppUpdate::installLatest(QWidget *parent, const QString &videoPath) {
         QMessageBox::warning(parent, title, message);
         return false;
     };
-    QString target = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
-    QString name;
-#if defined(Q_OS_WIN)
-#if defined(Q_PROCESSOR_X86_64)
-    name = "vp-windows-x64.exe";
-#elif defined(Q_PROCESSOR_ARM_64)
-    name = "vp-windows-arm64.exe";
-#endif
-    const QString launcher = qEnvironmentVariable("VIDEO_PLAYER_LAUNCHER");
-    if (!launcher.isEmpty()) target = QFileInfo(launcher).canonicalFilePath();
+    const QString name =
+#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+        "vp-windows-x64.exe";
+#elif defined(Q_OS_WIN) && defined(Q_PROCESSOR_ARM_64)
+        "vp-windows-arm64.exe";
 #elif defined(Q_OS_LINUX) && defined(Q_PROCESSOR_X86_64)
-    name = "vp-linux-x64.AppImage";
-#ifndef VIDEO_PLAYER_STATIC_LINUX
-    const QString appImage = qEnvironmentVariable("APPIMAGE");
-    if (appImage.isEmpty())
-        return fail("Run the standalone Linux release to update automatically.");
-    target = QFileInfo(appImage).canonicalFilePath();
-#endif
+        "vp-linux-x64.AppImage";
+#elif defined(Q_OS_LINUX) && defined(Q_PROCESSOR_ARM_64)
+        "vp-linux-aarch64.AppImage";
 #elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
-    name = "vp-macos-arm64.dmg";
+        "vp-macos-arm64.dmg";
+#else
+        {};
+#endif
+    if (name.isEmpty()) return fail("No release is available for this operating system and architecture.");
+
+    QString path;
+#ifdef Q_OS_WIN
+    path = qEnvironmentVariable("VIDEO_PLAYER_LAUNCHER");
+#elif defined(Q_OS_LINUX) && !defined(VIDEO_PLAYER_STATIC_LINUX)
+    path = qEnvironmentVariable("APPIMAGE");
+    if (path.isEmpty())
+        return fail("Run the standalone Linux release to update automatically.");
+#elif defined(Q_OS_MACOS)
     QDir bundle(QCoreApplication::applicationDirPath());
     if (!bundle.cdUp() || !bundle.cdUp() || !bundle.dirName().endsWith(".app"))
         return fail("Run the installed VideoPlayer.app to update automatically.");
-    target = QFileInfo(bundle.absolutePath()).canonicalFilePath();
+    path = bundle.absolutePath();
 #endif
-    if (name.isEmpty()) return fail("No release is available for this operating system and architecture.");
-    if (target.isEmpty() || !QFileInfo::exists(target)) return fail("Cannot locate the installed application.");
-    QTemporaryDir stage(QFileInfo(target).absolutePath() + "/.video-player-update-XXXXXX");
+    if (path.isEmpty()) path = QCoreApplication::applicationFilePath();
+    const QString target = QFileInfo(path).canonicalFilePath();
+    if (target.isEmpty()) return fail("Cannot locate the installed application.");
+    const QString targetDir = QFileInfo(target).absolutePath();
+    QTemporaryDir stage(targetDir + "/.video-player-update-XXXXXX");
     if (!stage.isValid()) return fail("The application folder is not writable. Move the app to a writable folder and try again.");
     QProgressDialog progress("Checking the latest release...", "Cancel", 0, 0, parent);
     progress.setWindowTitle(title);
@@ -236,7 +242,7 @@ bool AppUpdate::installLatest(QWidget *parent, const QString &videoPath) {
     installer.setProgram("/bin/sh");
     installer.setArguments({script, target, source, QString::number(QCoreApplication::applicationPid()), videoPath});
 #endif
-    installer.setWorkingDirectory(QFileInfo(target).absolutePath());
+    installer.setWorkingDirectory(targetDir);
     installer.setProcessEnvironment(cleanEnvironment());
     installer.setProcessChannelMode(QProcess::MergedChannels);
     installer.setStandardOutputFile(QProcess::nullDevice());

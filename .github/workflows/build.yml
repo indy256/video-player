@@ -14,6 +14,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     env:
+      ARTIFACT_PATH: ${{ matrix.artifact-path }}
       STATIC_PLATFORM: ${{ matrix.static-platform }}
       QT_KIT_DIR: ${{ matrix.static-platform && '.qt-static' || '.qt-lto' }}
     strategy:
@@ -24,6 +25,12 @@ jobs:
             qt-version: '6.8.3'
             static-platform: LINUX
             artifact-path: dist/vp-linux-x64.AppImage
+            elf-machine: Advanced Micro Devices X86-64
+          - os: ubuntu-24.04-arm
+            qt-version: '6.8.3'
+            static-platform: LINUX
+            artifact-path: dist/vp-linux-aarch64.AppImage
+            elf-machine: AArch64
           - os: windows-latest
             qt-version: '6.11.2'
             static-platform: WINDOWS
@@ -235,8 +242,6 @@ jobs:
       - name: Package single Windows executable
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          ARTIFACT_PATH: ${{ matrix.artifact-path }}
         run: |
           $exe = 'build/VideoPlayer.exe'
           $headers = & dumpbin /HEADERS $exe
@@ -260,16 +265,16 @@ jobs:
           env -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u DYLD_LIBRARY_PATH \
             PATH=/usr/bin:/bin package/VideoPlayer.app/Contents/MacOS/VideoPlayer --runtime-check build/runtime-check.mp4
           mkdir -p dist
-          hdiutil create -volname 'Video Player' -srcfolder package -ov -format UDZO dist/vp-macos-arm64.dmg
+          hdiutil create -volname 'Video Player' -srcfolder package -ov -format UDZO "$ARTIFACT_PATH"
 
       - name: Package single Linux executable
         if: runner.os == 'Linux'
         env:
-          ARTIFACT_PATH: ${{ matrix.artifact-path }}
+          ELF_MACHINE: ${{ matrix.elf-machine }}
         run: |
           install -D -m 755 build/VideoPlayer "$ARTIFACT_PATH"
-          elf=$(readelf -h -d "$ARTIFACT_PATH")
-          grep -F 'Advanced Micro Devices X86-64' <<< "$elf"
+          elf=$(LC_ALL=C readelf -h -d "$ARTIFACT_PATH")
+          grep -E "^[[:space:]]*Machine:[[:space:]]+$ELF_MACHINE$" <<< "$elf"
           if grep -E -e '\((RPATH|RUNPATH)\)' \
               -e '\(NEEDED\).*\[lib(Qt6|av(codec|format|util)|sw(resample|scale)|dav1d|icu|stdc\+\+|gcc_s)' <<< "$elf"; then
             echo 'Unexpected runtime entries in the Linux executable.'
@@ -290,7 +295,7 @@ jobs:
       - name: Upload binary package
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ matrix.artifact-path }}
+          path: ${{ env.ARTIFACT_PATH }}
           archive: false
           if-no-files-found: error
 
