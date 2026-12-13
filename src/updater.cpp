@@ -142,13 +142,11 @@ bool AppUpdate::installLatest(QWidget *parent, const QString &videoPath) {
     const QString launcher = qEnvironmentVariable("VIDEO_PLAYER_LAUNCHER");
     if (!launcher.isEmpty()) target = QFileInfo(launcher).canonicalFilePath();
 #elif defined(Q_OS_LINUX) && defined(Q_PROCESSOR_X86_64)
-#ifdef VIDEO_PLAYER_STATIC_LINUX
-    name = "vp-linux-x64";
-#else
+    name = "vp-linux-x64.AppImage";
+#ifndef VIDEO_PLAYER_STATIC_LINUX
     const QString appImage = qEnvironmentVariable("APPIMAGE");
     if (appImage.isEmpty())
         return fail("Run the standalone Linux release to update automatically.");
-    name = "vp-linux-x64.AppImage";
     target = QFileInfo(appImage).canonicalFilePath();
 #endif
 #elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)

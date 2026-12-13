@@ -23,7 +23,7 @@ jobs:
           - os: ubuntu-24.04
             qt-version: '6.8.3'
             static-platform: LINUX
-            artifact-path: dist/vp-linux-x64
+            artifact-path: dist/vp-linux-x64.AppImage
           - os: windows-latest
             qt-version: '6.11.2'
             static-platform: WINDOWS
