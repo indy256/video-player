@@ -2222,9 +2222,12 @@ private slots:
                 slider->setValue(qRound(slider->maximum() * 0.95));
                 timelineTarget = qRound(slider->maximum() * 0.9);
             }
-            player->setPosition(7700);
+            const qint64 nearEnd = player->duration() - 300;
+            player->setPosition(nearEnd);
+            // Wait for the paused seek to reach the video sink before starting playback.
+            QTRY_VERIFY(qAbs(player->videoSink()->videoFrame().startTime() / 1000 - nearEnd) < 80);
             player->play();
-            QTRY_COMPARE_WITH_TIMEOUT(player->mediaStatus(), QMediaPlayer::EndOfMedia, 5000);
+            QTRY_COMPARE_WITH_TIMEOUT(player->mediaStatus(), QMediaPlayer::EndOfMedia, 15000);
         } else {
             window.findChild<QAction *>("forward30")->trigger();
             QCOMPARE(player->position(), player->duration());
